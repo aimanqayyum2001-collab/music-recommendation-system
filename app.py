@@ -1,5 +1,5 @@
 
-import streamlit as st
+from pathlib import Path import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
@@ -23,7 +23,9 @@ st.set_page_config(
 
 @st.cache_data
 def load_data():
-    df = pd.read_csv("cleaned_music_dataset.csv")
+  BASE_DIR = Path(__file__).resolve().parent
+
+df = pd.read_csv(BASE_DIR / "cleaned_music_dataset.csv")
 
     df = df.loc[:, ~df.columns.str.contains("^Unnamed")]
 
