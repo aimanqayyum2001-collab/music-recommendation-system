@@ -1,8 +1,9 @@
 
-from pathlib import Path import streamlit as st
+import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
+from pathlib import Path
 
 from sklearn.preprocessing import StandardScaler
 from sklearn.neighbors import NearestNeighbors
