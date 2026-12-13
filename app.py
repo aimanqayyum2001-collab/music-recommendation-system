@@ -22,17 +22,19 @@ st.set_page_config(
 # 2. LOAD DATASET
 # -----------------------------
 
+
 @st.cache_data
 def load_data():
-  BASE_DIR = Path(__file__).resolve().parent
+    BASE_DIR = Path(__file__).resolve().parent
 
-df = pd.read_csv(BASE_DIR / "cleaned_music_dataset.csv")
+    df = pd.read_csv(BASE_DIR / "cleaned_music_dataset.csv")
 
     df = df.loc[:, ~df.columns.str.contains("^Unnamed")]
-
     df = df.dropna(subset=["track_name", "artists"])
+    df = df.drop_duplicates(subset=["track_name", "artists"])
 
     return df.reset_index(drop=True)
+
 
 df = load_data()
 
