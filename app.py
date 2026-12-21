@@ -1,182 +1,384 @@
 
+import streamlit as st
+import pandas as pd
+import numpy as np
+from pathlib import Path
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.neighbors import NearestNeighbors
 
 # -----------------------------
-# 7. MUSIC RECOMMENDATION PAGE
+# 1. PAGE CONFIGURATION
 # -----------------------------
 
-elif page == "Music Recommendation":
+st.set_page_config(
+    page_title="Music Recommendation System",
+    page_icon="🎵",
+    layout="wide"
+)
 
-    st.title("🎵 Music Recommendation System")
+st.title("🎵 AI Based Music Recommendation System")
+st.write(
+    "Find 5 similar songs based on your favourite song and mood."
+)
 
-    st.write(
-        "Search a song and get 5 recommendations "
-        "based on mood, genre and audio features."
+# -----------------------------
+# 2. LOAD DATASET
+# -----------------------------
+
+@st.cache_data
+def load_data():
+
+    folder = Path(__file__).resolve().parent
+
+    possible_files = [
+        folder / "cleaned_music_dataset (2).csv",
+        folder / "cleaned_music_dataset.csv"
+    ]
+
+    file_path = next(
+        (p for p in possible_files if p.exists()),
+        None
     )
 
-    song_name = st.text_input("Enter Song Name")
+    if file_path is None:
+        raise FileNotFoundError(
+            "Music dataset CSV file not found in repository."
+        )
 
-    recommendation_type = st.selectbox(
-        "Choose Recommendation Type",
+    data = pd.read_csv(file_path)
+
+    data = data.dropna(
+        subset=["track_name", "artists"]
+    )
+
+    data = data.drop_duplicates(
+        subset=["track_name", "artists"]
+    )
+
+    data = data.reset_index(drop=True)
+
+    return data
+
+
+try:
+    df = load_data()
+except Exception as e:
+    st.error(f"Dataset loading error: {e}")
+    st.stop()
+
+# -----------------------------
+# 3. AUDIO FEATURES
+# -----------------------------
+
+features = [
+    "danceability",
+    "energy",
+    "loudness",
+    "speechiness",
+    "acousticness",
+    "instrumentalness",
+    "liveness",
+    "valence",
+    "tempo"
+]
+
+missing = [f for f in features if f not in df.columns]
+
+if missing:
+    st.error(f"Missing audio features: {missing}")
+    st.stop()
+
+# -----------------------------
+# 4. DATA PREPROCESSING
+# -----------------------------
+
+df[features] = df[features].apply(
+    pd.to_numeric,
+    errors="coerce"
+)
+
+df[features] = df[features].replace(
+    [np.inf, -np.inf],
+    np.nan
+)
+
+df[features] = df[features].fillna(
+    df[features].median()
+)
+
+scaler = StandardScaler()
+
+scaled_features = scaler.fit_transform(
+    df[features]
+)
+
+# -----------------------------
+# 5. KNN MODEL
+# -----------------------------
+
+knn = NearestNeighbors(
+    n_neighbors=6,
+    metric="cosine",
+    algorithm="brute"
+)
+
+knn.fit(scaled_features)
+
+# -----------------------------
+# 6. RECOMMENDATION FUNCTION
+# -----------------------------
+
+def recommend_songs(song_name, mood):
+
+    matches = df[
+        df["track_name"].str.contains(
+            song_name,
+            case=False,
+            na=False
+        )
+    ]
+
+    if matches.empty:
+        return None, "Song not found in dataset!"
+
+    # Select first matching song
+    song_index = matches.index[0]
+
+    selected_song = df.loc[song_index]
+
+    # Candidate songs
+    candidates = df.drop(index=song_index)
+
+    # Mood and genre filtering
+    if mood == "Sad Songs":
+
+        candidates = candidates[
+            (candidates["valence"] <= 0.35) &
+            (candidates["energy"] <= 0.55)
+        ]
+
+    elif mood == "Happy Songs":
+
+        candidates = candidates[
+            candidates["valence"] >= 0.65
+        ]
+
+    elif mood == "Pop Songs":
+
+        candidates = candidates[
+            candidates["track_genre"].str.contains(
+                "pop",
+                case=False,
+                na=False
+            )
+        ]
+
+    elif mood == "Same Genre":
+
+        candidates = candidates[
+            candidates["track_genre"] ==
+            selected_song["track_genre"]
+        ]
+
+    elif mood == "Automatic (Same Mood/Genre)":
+
+        same_genre = candidates[
+            candidates["track_genre"] ==
+            selected_song["track_genre"]
+        ]
+
+        if len(same_genre) >= 5:
+            candidates = same_genre
+
+    # Audio Features Only means no mood/genre filter
+
+    # If filtered songs are insufficient, use all songs
+    if len(candidates) < 5:
+        candidates = df.drop(index=song_index)
+
+    candidate_indices = candidates.index.to_numpy()
+
+    candidate_features = scaled_features[
+        candidate_indices
+    ]
+
+    # KNN on candidate songs
+    number_of_neighbors = min(5, len(candidates))
+
+    local_knn = NearestNeighbors(
+        n_neighbors=number_of_neighbors,
+        metric="cosine",
+        algorithm="brute"
+    )
+
+    local_knn.fit(candidate_features)
+
+    query_features = scaled_features[
+        [song_index]
+    ]
+
+    distances, indices = local_knn.kneighbors(
+        query_features
+    )
+
+    recommended_indices = candidate_indices[
+        indices[0]
+    ]
+
+    result = df.loc[
+        recommended_indices
+    ].copy()
+
+    result["Similarity"] = (
+        (1 - distances[0]) * 100
+    ).round(2)
+
+    return result, None
+
+
+# -----------------------------
+# 7. SIDEBAR NAVIGATION
+# -----------------------------
+
+st.sidebar.title("🎵 Music Menu")
+
+menu = st.sidebar.radio(
+    "Select Page",
+    ["Dashboard", "Music Recommendation"]
+)
+
+# -----------------------------
+# 8. DASHBOARD
+# -----------------------------
+
+if menu == "Dashboard":
+
+    st.header("📊 Music Dataset Dashboard")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Total Songs",
+        f"{len(df):,}"
+    )
+
+    col2.metric(
+        "Total Artists",
+        f"{df['artists'].nunique():,}"
+    )
+
+    col3.metric(
+        "Total Genres",
+        f"{df['track_genre'].nunique():,}"
+    )
+
+    st.subheader("Dataset Preview")
+
+    st.dataframe(
+        df.head(10),
+        use_container_width=True
+    )
+
+    st.subheader("Top 10 Music Genres")
+
+    genre_counts = (
+        df["track_genre"]
+        .value_counts()
+        .head(10)
+    )
+
+    st.bar_chart(genre_counts)
+
+    st.subheader("Audio Features")
+
+    st.write(features)
+
+# -----------------------------
+# 9. MUSIC RECOMMENDATION
+# -----------------------------
+
+elif menu == "Music Recommendation":
+
+    st.header("🎧 Find Your Favourite Music")
+
+    st.write(
+        "Enter a song name and select your preferred mood."
+    )
+
+    song_name = st.text_input(
+        "Enter Song Name",
+        placeholder="Example: Blue Eyes"
+    )
+
+    mood = st.selectbox(
+        "Choose Your Music Mood",
         [
             "Automatic (Same Mood/Genre)",
             "Sad Songs",
             "Happy Songs",
             "Pop Songs",
             "Same Genre",
-            "Similar Audio Features Only"
+            "Audio Features Only"
         ]
     )
 
-    if st.button("Recommend Songs"):
+    if st.button("Recommend 5 Songs"):
 
         if song_name.strip() == "":
             st.warning("Please enter a song name.")
 
         else:
 
-            matches = df[
-                df["track_name"].astype(str).str.strip().str.lower()
-                == song_name.strip().lower()
-            ]
+            recommendations, error = recommend_songs(
+                song_name.strip(),
+                mood
+            )
 
-            if matches.empty:
-
-                st.error(
-                    "Song not found in dataset! "
-                    "Please enter an available song name."
-                )
+            if error:
+                st.error(error)
 
             else:
 
-                song_index = matches.index[0]
-                song = df.iloc[song_index]
+                st.success(
+                    f"5 songs recommended for: {song_name}"
+                )
 
-                # All songs except searched song
-                candidates = df.drop(index=song_index)
+                st.subheader("🎵 Recommended Songs")
 
-                selected_type = recommendation_type
+                display_columns = [
+                    "track_name",
+                    "artists",
+                    "track_genre",
+                    "Similarity"
+                ]
 
-                # Automatic mood/genre detection
-                if selected_type == "Automatic (Same Mood/Genre)":
+                st.dataframe(
+                    recommendations[
+                        display_columns
+                    ].reset_index(drop=True),
+                    use_container_width=True
+                )
 
-                    if "pop" in str(song["track_genre"]).lower():
-                        selected_type = "Pop Songs"
+                st.caption(
+                    "Recommendations are based on audio features "
+                    "and your selected mood or genre."
+                )
 
-                    elif (
-                        song["valence"] <= 0.35
-                        and song["energy"] <= 0.55
-                    ):
-                        selected_type = "Sad Songs"
+                average_similarity = recommendations[
+                    "Similarity"
+                ].mean()
 
-                    elif song["valence"] >= 0.65:
-                        selected_type = "Happy Songs"
+                st.metric(
+                    "Average Similarity Score",
+                    f"{average_similarity:.2f}%"
+                )
 
-                    else:
-                        selected_type = "Same Genre"
+st.sidebar.divider()
 
-                # Sad songs filtering
-                if selected_type == "Sad Songs":
-
-                    candidates = candidates[
-                        (candidates["valence"] <= 0.35)
-                        & (candidates["energy"] <= 0.55)
-                    ]
-
-                # Happy songs filtering
-                elif selected_type == "Happy Songs":
-
-                    candidates = candidates[
-                        candidates["valence"] >= 0.65
-                    ]
-
-                # Pop genre filtering
-                elif selected_type == "Pop Songs":
-
-                    candidates = candidates[
-                        candidates["track_genre"].astype(str).str.contains(
-                            "pop", case=False, na=False
-                        )
-                    ]
-
-                # Same genre filtering
-                elif selected_type == "Same Genre":
-
-                    candidates = candidates[
-                        candidates["track_genre"].astype(str).str.lower()
-                        == str(song["track_genre"]).lower()
-                    ]
-
-                # Similar audio features only:
-                # No extra filtering is applied.
-
-                if candidates.empty:
-
-                    st.warning(
-                        "No songs found for this category. "
-                        "Try another recommendation type."
-                    )
-
-                else:
-
-                    candidate_indices = candidates.index.to_list()
-
-                    number_of_songs = min(5, len(candidate_indices))
-
-                    # Apply KNN to filtered songs
-                    filtered_model = NearestNeighbors(
-                        n_neighbors=number_of_songs,
-                        metric="cosine",
-                        algorithm="brute"
-                    )
-
-                    filtered_model.fit(
-                        X_scaled[candidate_indices]
-                    )
-
-                    distances, indices = filtered_model.kneighbors(
-                        X_scaled[song_index].reshape(1, -1)
-                    )
-
-                    results = []
-
-                    for distance, position in zip(
-                        distances[0], indices[0]
-                    ):
-
-                        actual_index = candidate_indices[position]
-
-                        similarity = max(
-                            0, (1 - distance) * 100
-                        )
-
-                        results.append({
-                            "Song Name": df.iloc[actual_index]["track_name"],
-                            "Artist": df.iloc[actual_index]["artists"],
-                            "Genre": df.iloc[actual_index]["track_genre"],
-                            "Similarity (%)": round(similarity, 2)
-                        })
-
-                    st.subheader("🎧 Recommended Songs")
-
-                    st.info(
-                        f"Recommendation category: {selected_type}"
-                    )
-
-                    if len(results) < 5:
-                        st.warning(
-                            f"Only {len(results)} matching songs "
-                            "were available in this category."
-                        )
-
-                    st.success("Recommendations generated successfully!")
-
-                    result_df = pd.DataFrame(results)
-
-                    st.dataframe(
-                        result_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-
+st.sidebar.info(
+    "AI Music Recommendation System\n\n"
+    "Algorithm: K-Nearest Neighbors (KNN)\n\n"
+    "Similarity: Cosine Distance"
+)
 
