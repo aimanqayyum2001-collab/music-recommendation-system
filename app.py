@@ -2,6 +2,7 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import requests
 from pathlib import Path
 
 from sklearn.preprocessing import StandardScaler
@@ -18,8 +19,9 @@ st.set_page_config(
 )
 
 st.title("🎵 AI Based Music Recommendation System")
+
 st.write(
-    "Find 5 similar songs based on your favourite song and mood."
+    "Discover 5 similar songs based on your favourite song and mood."
 )
 
 # -----------------------------
@@ -43,7 +45,7 @@ def load_data():
 
     if file_path is None:
         raise FileNotFoundError(
-            "Music dataset CSV file not found in repository."
+            "Dataset CSV file not found in GitHub repository."
         )
 
     data = pd.read_csv(file_path)
@@ -63,12 +65,14 @@ def load_data():
 
 try:
     df = load_data()
+
 except Exception as e:
     st.error(f"Dataset loading error: {e}")
     st.stop()
 
+
 # -----------------------------
-# 3. AUDIO FEATURES
+# 3. SELECT AUDIO FEATURES
 # -----------------------------
 
 features = [
@@ -83,11 +87,15 @@ features = [
     "tempo"
 ]
 
-missing = [f for f in features if f not in df.columns]
+missing_features = [
+    feature for feature in features
+    if feature not in df.columns
+]
 
-if missing:
-    st.error(f"Missing audio features: {missing}")
+if missing_features:
+    st.error(f"Missing features: {missing_features}")
     st.stop()
+
 
 # -----------------------------
 # 4. DATA PREPROCESSING
@@ -113,6 +121,7 @@ scaled_features = scaler.fit_transform(
     df[features]
 )
 
+
 # -----------------------------
 # 5. KNN MODEL
 # -----------------------------
@@ -125,8 +134,95 @@ knn = NearestNeighbors(
 
 knn.fit(scaled_features)
 
+
 # -----------------------------
-# 6. RECOMMENDATION FUNCTION
+# 6. GET SONG IMAGE AND LINK
+# -----------------------------
+
+@st.cache_data(show_spinner=False)
+def get_song_details(song_name, artist_name):
+
+    try:
+
+        response = requests.get(
+            "https://itunes.apple.com/search",
+            params={
+                "term": f"{song_name} {artist_name}",
+                "entity": "song",
+                "limit": 10
+            },
+            timeout=10
+        )
+
+        response.raise_for_status()
+
+        results = response.json().get("results", [])
+
+        if not results:
+            return None, None
+
+        # Find closest song and artist match
+        song_lower = song_name.strip().lower()
+        artist_lower = artist_name.strip().lower()
+
+        for item in results:
+
+            api_song = item.get(
+                "trackName", ""
+            ).lower()
+
+            api_artist = item.get(
+                "artistName", ""
+            ).lower()
+
+            if (
+                song_lower == api_song
+                and artist_lower == api_artist
+            ):
+
+                image = item.get(
+                    "artworkUrl100", ""
+                )
+
+                link = item.get(
+                    "trackViewUrl", ""
+                )
+
+                # Get larger album artwork
+                if image:
+                    image = image.replace(
+                        "100x100bb",
+                        "600x600bb"
+                    )
+
+                return image, link
+
+        # If exact match is unavailable,
+        # use first search result
+        item = results[0]
+
+        image = item.get(
+            "artworkUrl100", ""
+        )
+
+        link = item.get(
+            "trackViewUrl", ""
+        )
+
+        if image:
+            image = image.replace(
+                "100x100bb",
+                "600x600bb"
+            )
+
+        return image, link
+
+    except Exception:
+        return None, None
+
+
+# -----------------------------
+# 7. RECOMMENDATION FUNCTION
 # -----------------------------
 
 def recommend_songs(song_name, mood):
@@ -135,22 +231,25 @@ def recommend_songs(song_name, mood):
         df["track_name"].str.contains(
             song_name,
             case=False,
-            na=False
+            na=False,
+            regex=False
         )
     ]
 
     if matches.empty:
+
         return None, "Song not found in dataset!"
 
-    # Select first matching song
     song_index = matches.index[0]
 
     selected_song = df.loc[song_index]
 
-    # Candidate songs
-    candidates = df.drop(index=song_index)
+    candidates = df.drop(
+        index=song_index
+    )
 
-    # Mood and genre filtering
+    # Mood filtering
+
     if mood == "Sad Songs":
 
         candidates = candidates[
@@ -191,11 +290,13 @@ def recommend_songs(song_name, mood):
         if len(same_genre) >= 5:
             candidates = same_genre
 
-    # Audio Features Only means no mood/genre filter
-
-    # If filtered songs are insufficient, use all songs
+    # If fewer than 5 songs are found,
+    # use all available songs
     if len(candidates) < 5:
-        candidates = df.drop(index=song_index)
+
+        candidates = df.drop(
+            index=song_index
+        )
 
     candidate_indices = candidates.index.to_numpy()
 
@@ -203,8 +304,10 @@ def recommend_songs(song_name, mood):
         candidate_indices
     ]
 
-    # KNN on candidate songs
-    number_of_neighbors = min(5, len(candidates))
+    number_of_neighbors = min(
+        5,
+        len(candidate_indices)
+    )
 
     local_knn = NearestNeighbors(
         n_neighbors=number_of_neighbors,
@@ -226,30 +329,34 @@ def recommend_songs(song_name, mood):
         indices[0]
     ]
 
-    result = df.loc[
+    recommendations = df.loc[
         recommended_indices
     ].copy()
 
-    result["Similarity"] = (
+    recommendations["Similarity"] = (
         (1 - distances[0]) * 100
     ).round(2)
 
-    return result, None
+    return recommendations, None
 
 
 # -----------------------------
-# 7. SIDEBAR NAVIGATION
+# 8. SIDEBAR MENU
 # -----------------------------
 
 st.sidebar.title("🎵 Music Menu")
 
 menu = st.sidebar.radio(
     "Select Page",
-    ["Dashboard", "Music Recommendation"]
+    [
+        "Dashboard",
+        "Music Recommendation"
+    ]
 )
 
+
 # -----------------------------
-# 8. DASHBOARD
+# 9. DASHBOARD
 # -----------------------------
 
 if menu == "Dashboard":
@@ -290,12 +397,13 @@ if menu == "Dashboard":
 
     st.bar_chart(genre_counts)
 
-    st.subheader("Audio Features")
+    st.subheader("Audio Features Used")
 
     st.write(features)
 
+
 # -----------------------------
-# 9. MUSIC RECOMMENDATION
+# 10. MUSIC RECOMMENDATION PAGE
 # -----------------------------
 
 elif menu == "Music Recommendation":
@@ -303,7 +411,7 @@ elif menu == "Music Recommendation":
     st.header("🎧 Find Your Favourite Music")
 
     st.write(
-        "Enter a song name and select your preferred mood."
+        "Enter your favourite song and select your preferred mood."
     )
 
     song_name = st.text_input(
@@ -315,70 +423,126 @@ elif menu == "Music Recommendation":
         "Choose Your Music Mood",
         [
             "Automatic (Same Mood/Genre)",
-            "Sad Songs",
             "Happy Songs",
+            "Sad Songs",
             "Pop Songs",
             "Same Genre",
             "Audio Features Only"
         ]
     )
 
-    if st.button("Recommend 5 Songs"):
+    if st.button("🎵 Recommend 5 Songs"):
 
-        if song_name.strip() == "":
+        if not song_name.strip():
+
             st.warning("Please enter a song name.")
 
         else:
 
-            recommendations, error = recommend_songs(
-                song_name.strip(),
-                mood
-            )
+            with st.spinner("Finding similar songs..."):
+
+                recommendations, error = recommend_songs(
+                    song_name.strip(),
+                    mood
+                )
 
             if error:
+
                 st.error(error)
 
             else:
 
                 st.success(
-                    f"5 songs recommended for: {song_name}"
+                    "5 similar songs recommended successfully!"
                 )
 
-                st.subheader("🎵 Recommended Songs")
+                st.subheader("🎵 Your Recommended Songs")
 
-                display_columns = [
-                    "track_name",
-                    "artists",
-                    "track_genre",
-                    "Similarity"
-                ]
+                # Display each recommended song
+                for index, row in recommendations.reset_index(
+                    drop=True
+                ).iterrows():
 
-                st.dataframe(
-                    recommendations[
-                        display_columns
-                    ].reset_index(drop=True),
-                    use_container_width=True
-                )
+                    song = str(row["track_name"])
+                    artist = str(row["artists"])
 
-                st.caption(
-                    "Recommendations are based on audio features "
-                    "and your selected mood or genre."
-                )
+                    image, link = get_song_details(
+                        song,
+                        artist
+                    )
 
+                    st.divider()
+
+                    col1, col2 = st.columns(
+                        [1, 3]
+                    )
+
+                    with col1:
+
+                        if image:
+
+                            st.image(
+                                image,
+                                use_container_width=True
+                            )
+
+                        else:
+
+                            st.write("🎵 Image unavailable")
+
+                    with col2:
+
+                        st.markdown(
+                            f"### {index + 1}. {song}"
+                        )
+
+                        st.write(
+                            f"🎤 Artist: {artist}"
+                        )
+
+                        st.write(
+                            f"🎼 Genre: {row['track_genre']}"
+                        )
+
+                        st.write(
+                            f"⭐ Similarity: {row['Similarity']}%"
+                        )
+
+                        if link:
+
+                            st.markdown(
+                                f"[▶ Listen to Song / Open Website]({link})"
+                            )
+
+                        else:
+
+                            st.write(
+                                "Song link is currently unavailable."
+                            )
+
+                # Average similarity
                 average_similarity = recommendations[
                     "Similarity"
                 ].mean()
+
+                st.divider()
 
                 st.metric(
                     "Average Similarity Score",
                     f"{average_similarity:.2f}%"
                 )
 
+
+# -----------------------------
+# 11. SIDEBAR PROJECT DETAILS
+# -----------------------------
+
 st.sidebar.divider()
 
 st.sidebar.info(
     "AI Music Recommendation System\n\n"
     "Algorithm: K-Nearest Neighbors (KNN)\n\n"
-    "Similarity: Cosine Distance"
+    "Similarity: Cosine Distance\n\n"
+    "Recommendations: 5 Songs"
 )
 
