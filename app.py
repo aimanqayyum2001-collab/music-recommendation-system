@@ -1,229 +1,182 @@
 
 
-import streamlit as st
-import pandas as pd
-import numpy as np
-import joblib
-import os
+# -----------------------------
+# 7. MUSIC RECOMMENDATION PAGE
+# -----------------------------
 
-st.set_page_config(
-    page_title="AI Powered IDS",
-    page_icon="🛡️",
-    layout="wide"
-)
+elif page == "Music Recommendation":
 
-st.title("🛡️ AI Powered Intrusion Detection System")
-st.write("Detect normal and attack network traffic using Random Forest.")
+    st.title("🎵 Music Recommendation System")
 
-# Load trained model and feature names
-@st.cache_resource
-def load_model():
-    model = joblib.load("ids_random_forest.pkl")
-    features = joblib.load("feature_names.pkl")
-    return model, features
+    st.write(
+        "Search a song and get 5 recommendations "
+        "based on mood, genre and audio features."
+    )
 
-try:
-    model, features = load_model()
-except Exception as e:
-    st.error(f"Model loading error: {e}")
-    st.stop()
+    song_name = st.text_input("Enter Song Name")
 
-st.success(f"Random Forest Model Loaded | Total Features: {len(features)}")
+    recommendation_type = st.selectbox(
+        "Choose Recommendation Type",
+        [
+            "Automatic (Same Mood/Genre)",
+            "Sad Songs",
+            "Happy Songs",
+            "Pop Songs",
+            "Same Genre",
+            "Similar Audio Features Only"
+        ]
+    )
 
-# Upload dataset
-st.header("1. Upload Network Traffic Dataset")
+    if st.button("Recommend Songs"):
 
-uploaded_file = st.file_uploader(
-    "Upload your CSV file",
-    type=["csv"]
-)
+        if song_name.strip() == "":
+            st.warning("Please enter a song name.")
 
-if uploaded_file is None:
-    st.info("Please upload your network traffic CSV file.")
-    st.stop()
+        else:
 
-try:
-    try:
-        df = pd.read_csv(uploaded_file)
-    except UnicodeDecodeError:
-        uploaded_file.seek(0)
-        df = pd.read_csv(uploaded_file, encoding="latin1")
+            matches = df[
+                df["track_name"].astype(str).str.strip().str.lower()
+                == song_name.strip().lower()
+            ]
 
-    df.columns = df.columns.str.strip().str.replace("\ufeff", "", regex=False)
+            if matches.empty:
 
-    missing = [f for f in features if f not in df.columns]
-
-    if missing:
-        st.error("Some required model features are missing:")
-        st.write(missing)
-        st.stop()
-
-    X = df[features].copy()
-
-    for col in features:
-        X[col] = pd.to_numeric(X[col], errors="coerce")
-
-    X = X.replace([np.inf, -np.inf], np.nan).fillna(0)
-
-except Exception as e:
-    st.error(f"Dataset reading error: {e}")
-    st.stop()
-
-st.success("Dataset uploaded successfully!")
-
-st.write("Dataset shape:", df.shape)
-st.write("Total model features:", len(features))
-
-with st.expander("View dataset preview"):
-    st.dataframe(df.head(10), use_container_width=True)
-
-# Original dataset prediction
-try:
-    original_predictions = model.predict(X)
-except Exception as e:
-    st.error(f"Prediction error: {e}")
-    st.stop()
-
-def get_counts(predictions):
-    normal = int(np.sum(np.array(predictions) == 0))
-    attack = int(np.sum(np.array(predictions) == 1))
-    return normal, attack
-
-original_normal, original_attack = get_counts(original_predictions)
-
-st.header("2. Original Detection Summary")
-
-c1, c2, c3 = st.columns(3)
-c1.metric("Total Traffic", len(X))
-c2.metric("Normal Traffic", original_normal)
-c3.metric("Attack Traffic", original_attack)
-
-st.subheader("Original Prediction Results")
-
-result_df = X.copy()
-result_df["Prediction"] = original_predictions
-result_df["Traffic Status"] = [
-    "Normal" if p == 0 else "Attack"
-    for p in original_predictions
-]
-
-st.dataframe(result_df.head(10), use_container_width=True)
-
-# Interactive manual testing
-st.header("3. Interactive Traffic Testing")
-
-st.write(
-    "First traffic row ki values automatically load hain. "
-    "Values change karo aur modified traffic detect karo."
-)
-
-st.caption(
-    "Model 70 features use karta hai. Neeche har feature ki value editable hai."
-)
-
-with st.form("manual_testing_form"):
-    st.subheader("Edit Network Traffic Features")
-
-    edited_values = {}
-
-    for start in range(0, len(features), 2):
-        cols = st.columns(2)
-
-        for j in range(start, min(start + 2, len(features))):
-            feature = features[j]
-            default_value = float(X.iloc[0][feature])
-
-            with cols[j - start]:
-                edited_values[feature] = st.number_input(
-                    feature,
-                    value=default_value,
-                    key=f"feature_{j}",
-                    format="%.6f"
+                st.error(
+                    "Song not found in dataset! "
+                    "Please enter an available song name."
                 )
 
-    submitted = st.form_submit_button(
-        "Detect Modified Traffic",
-        type="primary",
-        use_container_width=True
-    )
+            else:
 
-if submitted:
-    # Replace first row with edited values
-    modified_X = X.copy()
+                song_index = matches.index[0]
+                song = df.iloc[song_index]
 
-    for feature in features:
-        modified_X.loc[modified_X.index[0], feature] = edited_values[feature]
+                # All songs except searched song
+                candidates = df.drop(index=song_index)
 
-    # Predict modified dataset
-    modified_predictions = model.predict(modified_X)
+                selected_type = recommendation_type
 
-    new_normal, new_attack = get_counts(modified_predictions)
+                # Automatic mood/genre detection
+                if selected_type == "Automatic (Same Mood/Genre)":
 
-    # Prediction for edited traffic row
-    single_row = pd.DataFrame(
-        [[edited_values[f] for f in features]],
-        columns=features
-    )
+                    if "pop" in str(song["track_genre"]).lower():
+                        selected_type = "Pop Songs"
 
-    single_prediction = model.predict(single_row)[0]
+                    elif (
+                        song["valence"] <= 0.35
+                        and song["energy"] <= 0.55
+                    ):
+                        selected_type = "Sad Songs"
 
-    st.header("4. Modified Traffic Prediction")
+                    elif song["valence"] >= 0.65:
+                        selected_type = "Happy Songs"
 
-    if single_prediction == 0:
-        st.success("NORMAL TRAFFIC DETECTED")
-    else:
-        st.error("ATTACK TRAFFIC DETECTED")
+                    else:
+                        selected_type = "Same Genre"
 
-    if hasattr(model, "predict_proba"):
-        probabilities = model.predict_proba(single_row)[0]
-        confidence = float(max(probabilities)) * 100
-        st.metric("Prediction Confidence", f"{confidence:.2f}%")
+                # Sad songs filtering
+                if selected_type == "Sad Songs":
 
-    st.subheader("Before vs After Changes")
+                    candidates = candidates[
+                        (candidates["valence"] <= 0.35)
+                        & (candidates["energy"] <= 0.55)
+                    ]
 
-    a, b, c = st.columns(3)
+                # Happy songs filtering
+                elif selected_type == "Happy Songs":
 
-    a.metric("Total Traffic", len(X))
+                    candidates = candidates[
+                        candidates["valence"] >= 0.65
+                    ]
 
-    b.metric(
-        "Normal Traffic",
-        new_normal,
-        delta=new_normal - original_normal
-    )
+                # Pop genre filtering
+                elif selected_type == "Pop Songs":
 
-    c.metric(
-        "Attack Traffic",
-        new_attack,
-        delta=new_attack - original_attack
-    )
+                    candidates = candidates[
+                        candidates["track_genre"].astype(str).str.contains(
+                            "pop", case=False, na=False
+                        )
+                    ]
 
-    st.write("### Modified Prediction Results")
+                # Same genre filtering
+                elif selected_type == "Same Genre":
 
-    modified_result = modified_X.copy()
-    modified_result["Prediction"] = modified_predictions
-    modified_result["Traffic Status"] = [
-        "Normal" if p == 0 else "Attack"
-        for p in modified_predictions
-    ]
+                    candidates = candidates[
+                        candidates["track_genre"].astype(str).str.lower()
+                        == str(song["track_genre"]).lower()
+                    ]
 
-    st.dataframe(
-        modified_result.head(10),
-        use_container_width=True
-    )
+                # Similar audio features only:
+                # No extra filtering is applied.
 
-    csv_data = modified_result.to_csv(index=False).encode("utf-8")
+                if candidates.empty:
 
-    st.download_button(
-        "Download Modified Prediction Results",
-        data=csv_data,
-        file_name="modified_ids_predictions.csv",
-        mime="text/csv"
-    )
+                    st.warning(
+                        "No songs found for this category. "
+                        "Try another recommendation type."
+                    )
 
-st.header("5. About Project")
-st.write(
-    "This system uses a trained Random Forest classifier "
-    "to identify normal and malicious network traffic. "
-    "It supports CSV-based detection and interactive feature testing."
-)
+                else:
+
+                    candidate_indices = candidates.index.to_list()
+
+                    number_of_songs = min(5, len(candidate_indices))
+
+                    # Apply KNN to filtered songs
+                    filtered_model = NearestNeighbors(
+                        n_neighbors=number_of_songs,
+                        metric="cosine",
+                        algorithm="brute"
+                    )
+
+                    filtered_model.fit(
+                        X_scaled[candidate_indices]
+                    )
+
+                    distances, indices = filtered_model.kneighbors(
+                        X_scaled[song_index].reshape(1, -1)
+                    )
+
+                    results = []
+
+                    for distance, position in zip(
+                        distances[0], indices[0]
+                    ):
+
+                        actual_index = candidate_indices[position]
+
+                        similarity = max(
+                            0, (1 - distance) * 100
+                        )
+
+                        results.append({
+                            "Song Name": df.iloc[actual_index]["track_name"],
+                            "Artist": df.iloc[actual_index]["artists"],
+                            "Genre": df.iloc[actual_index]["track_genre"],
+                            "Similarity (%)": round(similarity, 2)
+                        })
+
+                    st.subheader("🎧 Recommended Songs")
+
+                    st.info(
+                        f"Recommendation category: {selected_type}"
+                    )
+
+                    if len(results) < 5:
+                        st.warning(
+                            f"Only {len(results)} matching songs "
+                            "were available in this category."
+                        )
+
+                    st.success("Recommendations generated successfully!")
+
+                    result_df = pd.DataFrame(results)
+
+                    st.dataframe(
+                        result_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+
 
