@@ -23,7 +23,7 @@ st.set_page_config(
 )
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_PATH = BASE_DIR / "cleaned_music_dataset.csv"
+DATA_PATH =DATA_PATH = BASE_DIR / "cleaned_music_dataset (2).csv"
 DB_PATH = BASE_DIR / "users.db"
 
 FEATURES = [
