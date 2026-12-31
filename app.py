@@ -428,7 +428,7 @@ def music_application():
         genre_counts = (
             df["track_genre"]
             .value_counts()
-            .head(10)
+            .head(8)
             .reset_index()
         )
 
