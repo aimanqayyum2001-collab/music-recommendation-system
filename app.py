@@ -399,7 +399,7 @@ def music_application():
 
     if page == "Dashboard":
 
-        st.title("🎵 Music Recommendation Dashboard")
+        st.title("🎵 Music Recommendation System Dashboard")
 
         st.write(
             "Explore the music dataset and discover "
