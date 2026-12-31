@@ -17,7 +17,7 @@ from sklearn.neighbors import NearestNeighbors
 # =====================================================
 
 st.set_page_config(
-    page_title="AI Music Analytics System",
+    page_title="AI Music Recommendation System",
     page_icon="🎵",
     layout="wide"
 )
