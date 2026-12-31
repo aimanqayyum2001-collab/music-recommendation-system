@@ -487,7 +487,7 @@ def music_application():
 
     elif page == "Music Recommendation":
 
-        st.title("🎶 Music Recommendation")
+        st.title("🎶 Music Recommendation system")
 
         st.write(
             "Enter a song name and select a mood "
