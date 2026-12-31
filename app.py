@@ -343,7 +343,7 @@ def recommend_songs(df, selected_index, mood):
 
     # KNN with cosine distance
     knn = NearestNeighbors(
-        n_neighbors=min(8, len(candidates)),
+        n_neighbors=min(5, len(candidates)),
         metric="cosine",
         algorithm="brute"
     )
