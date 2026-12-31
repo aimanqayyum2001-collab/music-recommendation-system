@@ -438,7 +438,7 @@ def music_application():
             genre_counts,
             x="Genre",
             y="Songs",
-            title="Top 10 Genres"
+            title="Top 8 Genres"
         )
 
         st.plotly_chart(fig1, use_container_width=True)
